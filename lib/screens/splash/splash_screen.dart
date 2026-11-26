@@ -32,10 +32,18 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _start() async {
     final app = AppScope.read(context);
-    await Future.wait<void>([
-      app.restoreSession(),
-      Future<void>.delayed(const Duration(milliseconds: 1800)),
-    ]);
+    try {
+      await Future.wait<void>([
+        // Stop waiting after 10 seconds (for example, when there is no
+        // internet), so the splash screen never spins forever.
+        app.restoreSession().timeout(const Duration(seconds: 10)),
+        Future<void>.delayed(const Duration(milliseconds: 1800)),
+      ]);
+    } catch (e) {
+      // Restoring the session failed (no internet, Firebase error, or
+      // timeout). Continue to the Login screen instead of staying stuck.
+      debugPrint('Splash: could not restore session: $e');
+    }
     if (!mounted) return;
     Navigator.of(context)
         .pushReplacementNamed(app.isSignedIn ? Routes.home : Routes.login);
