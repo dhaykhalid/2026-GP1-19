@@ -33,40 +33,17 @@ class ProfileScreen extends StatelessWidget {
     final app = AppScope.read(context);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showConfirmDialog(
-      context,
-      title: 'Delete Account?',
-      message:
-          'Are you sure you want to permanently delete your account? '
-          'This action cannot be undone.',
-      confirmLabel: 'Delete Account',
-      destructive: true,
-      icon: Icons.delete_forever_rounded,
+    // The password is always re-verified with Firebase before anything is
+    // deleted. The dialog shows errors itself and pops true only on success.
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: AppColors.scrim,
+      builder: (_) => _ConfirmPasswordDialog(
+        onSubmit: (password) => app.deleteAccount(password: password),
+      ),
     );
-    if (!confirmed) return;
-    try {
-      await app.deleteAccount();
-    } on ReauthenticationRequiredException {
-      // Old session: nothing was deleted. Ask for the password here instead
-      // of making the patient sign out and back in.
-      if (!context.mounted) return;
-      final deleted = await showDialog<bool>(
-        context: context,
-        barrierColor: AppColors.scrim,
-        builder: (_) => _ConfirmPasswordDialog(
-          onSubmit: (password) => app.deleteAccount(password: password),
-        ),
-      );
-      if (deleted != true) return;
-    } catch (e) {
-      messenger.showAppMessage(
-        e is AuthException
-            ? e.message
-            : 'Could not delete your account. Please try again.',
-        tone: ChipTone.danger,
-      );
-      return;
-    }
+    if (deleted != true) return;
     navigator.pushNamedAndRemoveUntil(Routes.login, (route) => false);
     messenger.showAppMessage(
       'Your account has been deleted',
@@ -223,9 +200,9 @@ class ProfileScreen extends StatelessWidget {
   }
 }
 
-/// Asks for the patient's password when Firebase needs a recent sign-in to
-/// delete the account. Runs [onSubmit] itself so a wrong password can be
-/// retried without closing; pops true once the account is deleted.
+/// Confirms account deletion by asking for the patient's current password.
+/// Runs [onSubmit] itself so a wrong password can be retried without
+/// closing; pops true once the account is deleted.
 class _ConfirmPasswordDialog extends StatefulWidget {
   const _ConfirmPasswordDialog({required this.onSubmit});
 
@@ -239,16 +216,33 @@ class _ConfirmPasswordDialogState extends State<_ConfirmPasswordDialog> {
   final _formKey = GlobalKey<FormState>();
   final _passwordController = TextEditingController();
   bool _loading = false;
+  bool _hasPassword = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _passwordController.addListener(_onPasswordChanged);
+  }
+
+  void _onPasswordChanged() {
+    final hasPassword = _passwordController.text.isNotEmpty;
+    if (hasPassword != _hasPassword) {
+      setState(() => _hasPassword = hasPassword);
+    }
+  }
+
+  @override
   void dispose() {
+    _passwordController.removeListener(_onPasswordChanged);
     _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (_loading || !_formKey.currentState!.validate()) return;
+    if (_loading || !_hasPassword || !_formKey.currentState!.validate()) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       _loading = true;
@@ -271,67 +265,89 @@ class _ConfirmPasswordDialogState extends State<_ConfirmPasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Confirm your password',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.2,
-                    color: AppColors.ink,
+    // No back-button dismissal while verifying/deleting.
+    return PopScope(
+      canPop: !_loading,
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      height: 60,
+                      width: 60,
+                      decoration: const BoxDecoration(
+                        color: AppColors.dangerTint,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.delete_forever_rounded,
+                        color: AppColors.danger,
+                        size: 30,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'For your security, enter your password to delete your '
-                  'account.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 17,
-                    height: 1.45,
-                    color: AppColors.muted,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                if (_error != null) ...[
-                  InfoBanner(tone: ChipTone.danger, message: _error!),
                   const SizedBox(height: 16),
+                  const Text(
+                    'Delete Account?',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'This permanently deletes your account and all your ReStep '
+                    'data. This action cannot be undone. Enter your current '
+                    'password to confirm.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 17,
+                      height: 1.45,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  if (_error != null) ...[
+                    InfoBanner(tone: ChipTone.danger, message: _error!),
+                    const SizedBox(height: 16),
+                  ],
+                  AppTextField(
+                    label: 'Current password',
+                    controller: _passwordController,
+                    isPassword: true,
+                    prefixIcon: Icons.lock_outline_rounded,
+                    textInputAction: TextInputAction.done,
+                    autofillHints: const [AutofillHints.password],
+                    validator: Validators.passwordPresent,
+                    onFieldSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 24),
+                  DestructiveButton(
+                    label: 'Delete Account',
+                    loading: _loading,
+                    onPressed: _loading || !_hasPassword ? null : _submit,
+                  ),
+                  const SizedBox(height: 10),
+                  SecondaryButton(
+                    label: 'Cancel',
+                    onPressed: _loading
+                        ? null
+                        : () => Navigator.of(context).pop(false),
+                  ),
                 ],
-                AppTextField(
-                  label: 'Password',
-                  controller: _passwordController,
-                  isPassword: true,
-                  prefixIcon: Icons.lock_outline_rounded,
-                  textInputAction: TextInputAction.done,
-                  autofillHints: const [AutofillHints.password],
-                  validator: Validators.passwordPresent,
-                  onFieldSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 24),
-                DestructiveButton(
-                  label: 'Delete Account',
-                  loading: _loading,
-                  onPressed: _loading ? null : _submit,
-                ),
-                const SizedBox(height: 10),
-                SecondaryButton(
-                  label: 'Cancel',
-                  onPressed:
-                      _loading ? null : () => Navigator.of(context).pop(false),
-                ),
-              ],
+              ),
             ),
           ),
         ),

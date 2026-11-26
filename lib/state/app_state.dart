@@ -273,8 +273,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Pass [password] after a ReauthenticationRequiredException.
-  Future<void> deleteAccount({String? password}) async {
+  /// [password] is re-verified with Firebase before anything is deleted.
+  Future<void> deleteAccount({required String password}) async {
     await _auth.deleteAccount(password: password);
     await _releaseSensor();
     _clear();

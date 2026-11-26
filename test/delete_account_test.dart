@@ -15,7 +15,8 @@ import 'package:restep/state/app_state.dart';
 const _email = 'patient@example.com';
 final _now = DateTime(2026, 10, 21, 9);
 
-/// Only [authTime] is read by deleteAccount.
+/// A sign-in time for the mock user, so tests can show that even a fresh
+/// session must re-enter the password.
 class _FakeIdToken implements IdTokenResult {
   _FakeIdToken(this.authTime);
 
@@ -83,38 +84,12 @@ FirebaseAuthService _service(MockUser user, FakeFirebaseFirestore firestore) {
   return FirebaseAuthService(
     auth: MockFirebaseAuth(signedIn: true, mockUser: user),
     firestore: firestore,
-    clock: () => _now,
   );
 }
 
 void main() {
   group('FirebaseAuthService.deleteAccount', () {
-    test('fresh session deletes the patient data and the account', () async {
-      final firestore = await _seededFirestore();
-      final user = _user(const Duration(minutes: 1));
-
-      await _service(user, firestore).deleteAccount();
-
-      expect(await _documentCount(firestore), 0);
-    });
-
-    test('old session asks for the password and deletes nothing', () async {
-      final firestore = await _seededFirestore();
-      final user = _user(const Duration(hours: 12));
-      // If deletion were attempted anyway, it would fail like the real thing.
-      whenCalling(Invocation.method(#delete, null))
-          .on(user)
-          .thenThrow(FirebaseAuthException(code: 'requires-recent-login'));
-
-      await expectLater(
-        _service(user, firestore).deleteAccount(),
-        throwsA(isA<ReauthenticationRequiredException>()),
-      );
-
-      expect(await _documentCount(firestore), 4);
-    });
-
-    test('old session with the correct password deletes everything',
+    test('correct password deletes the patient data and the account',
         () async {
       final firestore = await _seededFirestore();
       final user = _user(const Duration(hours: 12));
@@ -124,9 +99,9 @@ void main() {
       expect(await _documentCount(firestore), 0);
     });
 
-    test('wrong password keeps the account and data', () async {
+    test('a fresh session still re-verifies the password first', () async {
       final firestore = await _seededFirestore();
-      final user = _user(const Duration(hours: 12));
+      final user = _user(const Duration(minutes: 1));
       whenCalling(Invocation.method(#reauthenticateWithCredential, null))
           .on(user)
           .thenThrow(FirebaseAuthException(code: 'invalid-credential'));
@@ -140,8 +115,35 @@ void main() {
       expect(await _documentCount(firestore), 4);
     });
 
+    test('wrong password keeps the account and data', () async {
+      final firestore = await _seededFirestore();
+      final user = _user(const Duration(hours: 12));
+      whenCalling(Invocation.method(#reauthenticateWithCredential, null))
+          .on(user)
+          .thenThrow(FirebaseAuthException(code: 'wrong-password'));
+
+      await expectLater(
+        _service(user, firestore).deleteAccount(password: 'wrong'),
+        throwsA(isA<AuthException>().having(
+            (e) => e.message, 'message', contains('Incorrect password'))),
+      );
+
+      expect(await _documentCount(firestore), 4);
+    });
+
+    test('empty password deletes nothing', () async {
+      final firestore = await _seededFirestore();
+      final user = _user(const Duration(minutes: 1));
+
+      await expectLater(
+        _service(user, firestore).deleteAccount(password: ''),
+        throwsA(isA<AuthException>()),
+      );
+
+      expect(await _documentCount(firestore), 4);
+    });
+
     test('data is restored if Firebase still rejects the deletion', () async {
-      // The session looked fresh on the device, but Firebase disagreed.
       final firestore = await _seededFirestore();
       final user = _user(const Duration(minutes: 1));
       whenCalling(Invocation.method(#delete, null))
@@ -149,7 +151,7 @@ void main() {
           .thenThrow(FirebaseAuthException(code: 'requires-recent-login'));
 
       await expectLater(
-        _service(user, firestore).deleteAccount(),
+        _service(user, firestore).deleteAccount(password: 'Restep12!'),
         throwsA(isA<ReauthenticationRequiredException>()),
       );
 
@@ -171,7 +173,7 @@ void main() {
           .thenThrow(FirebaseAuthException(code: 'network-request-failed'));
 
       await expectLater(
-        _service(user, firestore).deleteAccount(),
+        _service(user, firestore).deleteAccount(password: 'Restep12!'),
         throwsA(isA<AuthException>().having(
             (e) => e.message, 'message', contains('Network error'))),
       );
@@ -212,51 +214,105 @@ void main() {
       return firestore;
     }
 
-    Future<void> confirmDelete(WidgetTester tester) async {
+    Future<void> openDeleteDialog(WidgetTester tester) async {
       await tester.ensureVisible(find.text('Delete Account'));
       await tester.tap(find.text('Delete Account'));
       await tester.pumpAndSettle();
       expect(find.text('Delete Account?'), findsOneWidget);
-      await tester.tap(find.text('Delete Account').last);
+      expect(find.text('Current password'), findsOneWidget);
     }
 
-    testWidgets('old session asks for the password in place', (tester) async {
-      final user = _user(const Duration(hours: 12));
-      final firestore = await pumpProfile(tester, user);
+    Finder passwordField() => find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        );
 
-      await confirmDelete(tester);
+    Finder deleteButton() => find.descendant(
+          of: find.byType(Dialog),
+          matching: find.widgetWithText(FilledButton, 'Delete Account'),
+        );
+
+    Future<void> settle(WidgetTester tester) async {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
+    }
 
-      expect(find.text('Confirm your password'), findsOneWidget);
+    testWidgets('a fresh session still asks for the password', (tester) async {
+      final user = _user(const Duration(minutes: 1));
+      final firestore = await pumpProfile(tester, user);
+
+      await openDeleteDialog(tester);
       expect(await tester.runAsync(() => _documentCount(firestore)), 4);
 
       // Cancelling keeps everything.
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.text('Confirm your password'), findsNothing);
+      expect(find.text('Delete Account?'), findsNothing);
       expect(await tester.runAsync(() => _documentCount(firestore)), 4);
     });
 
-    testWidgets('old session deletes after the password is entered',
+    testWidgets('delete stays disabled until a password is entered',
+        (tester) async {
+      final user = _user(const Duration(minutes: 1));
+      await pumpProfile(tester, user);
+      await openDeleteDialog(tester);
+
+      expect(tester.widget<FilledButton>(deleteButton()).onPressed, isNull);
+
+      await tester.enterText(passwordField(), 'x');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(deleteButton()).onPressed, isNotNull);
+
+      await tester.enterText(passwordField(), '');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(deleteButton()).onPressed, isNull);
+    });
+
+    testWidgets('the password can be shown and hidden', (tester) async {
+      final user = _user(const Duration(minutes: 1));
+      await pumpProfile(tester, user);
+      await openDeleteDialog(tester);
+
+      bool obscured() => tester.widget<TextField>(passwordField()).obscureText;
+      expect(obscured(), isTrue);
+      await tester.tap(find.byTooltip('Show password'));
+      await tester.pump();
+      expect(obscured(), isFalse);
+      await tester.tap(find.byTooltip('Hide password'));
+      await tester.pump();
+      expect(obscured(), isTrue);
+    });
+
+    testWidgets('wrong password shows an error and deletes nothing',
+        (tester) async {
+      final user = _user(const Duration(minutes: 1));
+      whenCalling(Invocation.method(#reauthenticateWithCredential, null))
+          .on(user)
+          .thenThrow(FirebaseAuthException(code: 'invalid-credential'));
+      final firestore = await pumpProfile(tester, user);
+      await openDeleteDialog(tester);
+
+      await tester.enterText(passwordField(), 'wrong');
+      await tester.pump();
+      await tester.tap(deleteButton());
+      await settle(tester);
+
+      expect(find.textContaining('Incorrect password'), findsOneWidget);
+      expect(find.text('Delete Account?'), findsOneWidget);
+      expect(find.text('route:${Routes.login}'), findsNothing);
+      expect(await tester.runAsync(() => _documentCount(firestore)), 4);
+    });
+
+    testWidgets('correct password deletes and returns to Login',
         (tester) async {
       final user = _user(const Duration(hours: 12));
       final firestore = await pumpProfile(tester, user);
+      await openDeleteDialog(tester);
 
-      await confirmDelete(tester);
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.byType(TextField),
-        ),
-        'Restep12!',
-      );
-      await tester.tap(find.text('Delete Account').last);
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pumpAndSettle();
+      await tester.enterText(passwordField(), 'Restep12!');
+      await tester.pump();
+      await tester.tap(deleteButton());
+      await settle(tester);
 
       expect(find.text('route:${Routes.login}'), findsOneWidget);
       expect(await tester.runAsync(() => _documentCount(firestore)), 0);

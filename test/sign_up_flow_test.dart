@@ -27,7 +27,6 @@ void main() {
       authService: FirebaseAuthService(
         auth: auth,
         firestore: firestore,
-        clock: () => _now,
       ),
       repository: MockDataRepository(),
       clock: () => _now,
