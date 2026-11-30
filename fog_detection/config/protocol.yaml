@@ -1,0 +1,64 @@
+protocol_version: ReStep-FoG
+status: fixed_before_revised_training_not_before_historical_results
+seed: 42
+dataset: FoG-STAR v3
+external_evaluation: outside_current_stage
+test_history: The six fixed FoG-STAR test participants and external ODay data were evaluated under earlier pipeline versions. This revised evaluation is not an untouched first test.
+models: [borzi_cnn, oday_cnn, tinierhar, tca, causal_tcn, restep_cnn]
+configurations: [C1, C2, C3, C4, C5, C6]
+modalities: [ACC, GYRO, ACC+GYRO]
+primary_selection:
+  criterion: pooled_development_average_precision
+  eligible_configurations: [C3, C4, C5, C6]
+  eligible_member_counts: [1, 2]
+  exact_tie: ascending_system_identifier
+  supplementary_only: three_member_ensembles
+  no_composite_or_worst_ankle_selection: true
+finalist_reporting:
+  roles: [best_eligible_single_per_architecture, best_eligible_pair, best_C1_C2_single]
+  duplicate_systems: report_once
+imbalance:
+  applies_to: all_six_architectures_including_retrained_baselines
+  weights: w_nonfog=1; w_fog=N_nonfog_train/N_fog_train
+  weight_source: actual_configuration_specific_training_labels_after_label_preserving_augmentation
+  normalization: divide weights by their full-training-set mean then mean weighted per-example loss in each minibatch
+  validation: original_distribution_unweighted_loss
+  checkpoint_monitor: validation_loss_only
+  class_based_resampling: false
+  participant_loss_weighting: false
+  weighted_vs_unweighted_ablation: false
+thresholds:
+  primary: eer
+  supplementary: [max_f1, gmean]
+  final_fit: pooled_development_OOF_probabilities
+  development_reporting: leave_one_prediction_fold_out_threshold_fitting
+  interpretation: development_selection_results_not_independent_nested_CV
+  smoothing: none
+inference:
+  within_architecture: equal_probability_mean_of_five_fold_checkpoints
+  across_architectures: equal_probability_mean
+  caveat: OOF predictions use one checkpoint per participant; test predictions average five. Operating points can shift. Never refit on test labels. Weighting and threshold tuning do not establish probability calibration.
+metrics: [auprc, auroc, sensitivity, specificity, precision, f1, accuracy]
+auprc_definition: sklearn_average_precision_score
+ankle_reporting: [auprc_L, auprc_R]
+undefined_metrics: retain_NaN_and_report_denominators
+bootstrap: {unit: participant_with_both_ankles, replicates: 1000}
+preprocessing:
+  fs_hz: 60
+  missing_values: complete_case_across_12_ankle_channels_without_interpolation
+  filter: scipy_butter_N4_bandpass_0.5_20_Hz_forward_sosfilt_with_first_sample_initial_state
+  filter_overall_order: 8
+  window_samples: 120
+  stride_samples: 30
+  label_rule: at_least_60_FoG_samples_out_of_120
+  centering: subtract_each_window_channel_mean
+  reflection_verification: sensor_axis_convention
+  accelerometer_reflection: [1, 1, -1]
+  gyroscope_reflection: [-1, -1, 1]
+training:
+  borzi_cnn: {learning_rate: 0.008, weight_decay: 0.0004, batch_size: 64, max_epochs: 120, patience: 10, min_delta: 0.001}
+  oday_cnn: {learning_rate: 0.001, batch_size: 512, max_epochs: 1000, patience: 20, min_delta: 0.0}
+  tinierhar: {learning_rate: 0.001, weight_decay: 0.01, batch_size: 32, max_epochs: 80, patience: 15, min_delta: 0.0, lr_patience: 7, lr_factor: 0.1}
+  tca: {learning_rate: 0.001, weight_decay: 0.01, batch_size: 32, max_epochs: 80, patience: 15, min_delta: 0.0, lr_patience: 7, lr_factor: 0.1}
+  causal_tcn: {learning_rate: 0.001, weight_decay: 0.01, batch_size: 32, max_epochs: 80, patience: 15, min_delta: 0.0, lr_patience: 7, lr_factor: 0.1}
+  restep_cnn: {learning_rate: 0.001, weight_decay: 0.01, batch_size: 32, max_epochs: 80, patience: 15, min_delta: 0.0, lr_patience: 7, lr_factor: 0.1}

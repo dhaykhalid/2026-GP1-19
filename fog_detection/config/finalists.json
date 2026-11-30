@@ -1,0 +1,127 @@
+{
+  "protocol_hash": "c88e846abfc18d5b0fd3e3617b2541e672b911a0f2a41ba56e8ffc9e8349bd94",
+  "primary_system_id": "C6|GYRO|tinierhar+restep_cnn",
+  "selection_data": "development OOF only",
+  "primary_threshold": "eer",
+  "inference": {
+    "within_architecture": "equal_probability_mean_of_five_fold_checkpoints",
+    "across_architectures": "equal_probability_mean",
+    "caveat": "OOF predictions use one checkpoint per participant; test predictions average five. Operating points can shift. Never refit on test labels. Weighting and threshold tuning do not establish probability calibration."
+  },
+  "test_history": "The six fixed FoG-STAR test participants and external ODay data were evaluated under earlier pipeline versions. This revised evaluation is not an untouched first test.",
+  "systems": [
+    {
+      "system_id": "C6|GYRO|tinierhar+restep_cnn",
+      "configuration": "C6",
+      "modality": "GYRO",
+      "members": [
+        "tinierhar",
+        "restep_cnn"
+      ],
+      "prediction_file": "results/development/ensemble_probabilities/a3e9d192496f8c2f.csv",
+      "thresholds": {
+        "eer": 0.50704062,
+        "max_f1": 0.6069423,
+        "gmean": 0.528289725
+      }
+    },
+    {
+      "system_id": "C6|GYRO|tinierhar",
+      "configuration": "C6",
+      "modality": "GYRO",
+      "members": [
+        "tinierhar"
+      ],
+      "prediction_file": "results/development/probabilities/C6_GYRO_tinierhar.csv",
+      "thresholds": {
+        "eer": 0.5303129,
+        "max_f1": 0.6154174,
+        "gmean": 0.54639024
+      }
+    },
+    {
+      "system_id": "C6|GYRO|restep_cnn",
+      "configuration": "C6",
+      "modality": "GYRO",
+      "members": [
+        "restep_cnn"
+      ],
+      "prediction_file": "results/development/probabilities/C6_GYRO_restep_cnn.csv",
+      "thresholds": {
+        "eer": 0.47598535,
+        "max_f1": 0.5537863,
+        "gmean": 0.49967304
+      }
+    },
+    {
+      "system_id": "C1|GYRO|tinierhar",
+      "configuration": "C1",
+      "modality": "GYRO",
+      "members": [
+        "tinierhar"
+      ],
+      "prediction_file": "results/development/probabilities/C1_GYRO_tinierhar.csv",
+      "thresholds": {
+        "eer": 0.3600919,
+        "max_f1": 0.53425807,
+        "gmean": 0.49280527
+      }
+    },
+    {
+      "system_id": "C6|ACC+GYRO|tca",
+      "configuration": "C6",
+      "modality": "ACC+GYRO",
+      "members": [
+        "tca"
+      ],
+      "prediction_file": "results/development/probabilities/C6_ACC_GYRO_tca.csv",
+      "thresholds": {
+        "eer": 0.33769494,
+        "max_f1": 0.48703238,
+        "gmean": 0.39297116
+      }
+    },
+    {
+      "system_id": "C6|ACC+GYRO|oday_cnn",
+      "configuration": "C6",
+      "modality": "ACC+GYRO",
+      "members": [
+        "oday_cnn"
+      ],
+      "prediction_file": "results/development/probabilities/C6_ACC_GYRO_oday_cnn.csv",
+      "thresholds": {
+        "eer": 0.3343594,
+        "max_f1": 0.36552903,
+        "gmean": 0.28774422
+      }
+    },
+    {
+      "system_id": "C4|GYRO|borzi_cnn",
+      "configuration": "C4",
+      "modality": "GYRO",
+      "members": [
+        "borzi_cnn"
+      ],
+      "prediction_file": "results/development/probabilities/C4_GYRO_borzi_cnn.csv",
+      "thresholds": {
+        "eer": 0.4824734,
+        "max_f1": 0.52157605,
+        "gmean": 0.4534678
+      }
+    },
+    {
+      "system_id": "C5|ACC+GYRO|causal_tcn",
+      "configuration": "C5",
+      "modality": "ACC+GYRO",
+      "members": [
+        "causal_tcn"
+      ],
+      "prediction_file": "results/development/probabilities/C5_ACC_GYRO_causal_tcn.csv",
+      "thresholds": {
+        "eer": 0.41181484,
+        "max_f1": 0.4865534,
+        "gmean": 0.44070476
+      }
+    }
+  ]
+}
